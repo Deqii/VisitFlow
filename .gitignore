@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Local design mockups (do not push to GitHub)
+mockups/
+
+# Environment & local SQLite database
+.env
+backend/.env
+backend/data/*.db
+backend/data/*.db-shm
+backend/data/*.db-wal
+
+# Build outputs
+frontend/dist/
+dist/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db

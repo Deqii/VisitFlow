@@ -4,7 +4,7 @@ import LoginPage from './pages/LoginPage.jsx';
 import { useAuth, useLogout } from './hooks/useAuth.js';
 
 export default function App() {
-  const { user, isLoading, isAuthenticated } = useAuth();
+  const { user, isLoading, isAuthenticated, sessionExpired } = useAuth();
   const logout = useLogout();
 
   if (isLoading) {
@@ -17,7 +17,7 @@ export default function App() {
   }
 
   if (!isAuthenticated) {
-    return <LoginPage />;
+    return <LoginPage sessionExpired={sessionExpired} />;
   }
 
   return (

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
-import { createTestContext, signIn, insertActivity } from './helpers.js';
+import { createTestContext, loginAs, insertActivity } from './helpers.js';
 
 function localToday() {
   const now = new Date();
@@ -21,7 +21,7 @@ describe('GET /api/activities', () => {
 
   it('lists every visit newest first with a summary computed from the items', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/activities');
 
@@ -33,7 +33,7 @@ describe('GET /api/activities', () => {
 
   it('combines segment, status, date range and search', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/activities').query({
       segment: 'B2G',
@@ -45,12 +45,13 @@ describe('GET /api/activities', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.items.map((item) => item.id)).toEqual([6, 7]);
+    expect(res.body.summary.total).toBe(res.body.items.length);
     expect(res.body.summary).toEqual({ total: 2, notVisited: 0, visited: 2 });
   });
 
   it('includes visits that fall exactly on the date boundaries', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/activities').query({
       from: '2026-03-31',
@@ -63,7 +64,7 @@ describe('GET /api/activities', () => {
 
   it('searches entity names case-insensitively', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/activities').query({ search: 'MELATI' });
 
@@ -74,7 +75,7 @@ describe('GET /api/activities', () => {
 
   it('rejects from after to', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/activities').query({
       from: '2026-04-01',
@@ -91,7 +92,7 @@ describe('GET /api/activities', () => {
     { field: 'status', value: 'MAYBE' },
   ])('rejects an invalid $field value', async ({ field, value }) => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/activities').query({ [field]: value });
 
@@ -104,7 +105,7 @@ describe('GET /api/activities', () => {
     'rejects the invalid date %s',
     async (value) => {
       const { app } = createTestContext();
-      const { agent } = await signIn(app);
+      const { agent } = await loginAs(app);
 
       const res = await agent.get('/api/activities').query({ from: value });
 
@@ -125,7 +126,7 @@ describe('GET /api/activities', () => {
       status: 'NOT_VISITED',
       salesId: 1,
     });
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const unfiltered = await agent.get('/api/activities');
     const filtered = await agent.get('/api/activities').query({
@@ -142,6 +143,60 @@ describe('GET /api/activities', () => {
     expect(unfiltered.body.nextVisit.visit_date >= localToday()).toBe(true);
     expect(unfiltered.body.nextVisit.sales_name).toBe('Budi');
     expect(filtered.body.nextVisit).toEqual(unfiltered.body.nextVisit);
+  });
+
+  it('returns the nearest upcoming not-visited visit owned by the signed-in sales', async () => {
+    const { app, db } = createTestContext();
+    db.prepare('UPDATE activities SET status = ? WHERE sales_id = ?').run('VISITED', 1);
+    insertActivity(db, {
+      entityId: 'ent_later',
+      entityName: 'Later Visit',
+      entityType: 'Company',
+      segment: 'B2B',
+      region: 'Jakarta',
+      visitDate: '2099-01-05',
+      status: 'NOT_VISITED',
+      salesId: 1,
+    });
+    insertActivity(db, {
+      entityId: 'ent_nearest',
+      entityName: 'Nearest Visit',
+      entityType: 'Company',
+      segment: 'B2B',
+      region: 'Jakarta',
+      visitDate: '2099-01-01',
+      status: 'NOT_VISITED',
+      salesId: 1,
+    });
+    insertActivity(db, {
+      entityId: 'ent_other_sales',
+      entityName: 'Other Sales Visit',
+      entityType: 'Company',
+      segment: 'B2B',
+      region: 'Jakarta',
+      visitDate: '2099-01-01',
+      status: 'NOT_VISITED',
+      salesId: 2,
+    });
+    const { agent } = await loginAs(app);
+
+    const res = await agent.get('/api/activities');
+
+    expect(res.status).toBe(200);
+    expect(res.body.nextVisit.entity_name).toBe('Nearest Visit');
+    expect(res.body.nextVisit.visit_date).toBe('2099-01-01');
+    expect(res.body.nextVisit.sales_id).toBe(1);
+  });
+
+  it('returns null nextVisit when the signed-in sales has no upcoming not-visited visit', async () => {
+    const { app, db } = createTestContext();
+    db.prepare('UPDATE activities SET status = ? WHERE sales_id = ?').run('VISITED', 1);
+    const { agent } = await loginAs(app);
+
+    const res = await agent.get('/api/activities');
+
+    expect(res.status).toBe(200);
+    expect(res.body.nextVisit).toBeNull();
   });
 });
 
@@ -160,7 +215,7 @@ describe('POST /api/activities', () => {
 
   it('returns one message per missing field', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.post('/api/activities').send({});
 
@@ -174,7 +229,7 @@ describe('POST /api/activities', () => {
 
   it('rejects an impossible visit date', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.post('/api/activities').send({
       segment: 'B2B',
@@ -188,7 +243,7 @@ describe('POST /api/activities', () => {
 
   it('returns 404 when the entity is unknown in master data and history', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.post('/api/activities').send({
       segment: 'B2B',
@@ -204,7 +259,7 @@ describe('POST /api/activities', () => {
 
   it('rejects an entity from a different segment', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.post('/api/activities').send({
       segment: 'B2G',
@@ -220,7 +275,7 @@ describe('POST /api/activities', () => {
 
   it('creates a plan from master data using the session sales id', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.post('/api/activities').send({
       segment: 'B2B',
@@ -248,7 +303,7 @@ describe('POST /api/activities', () => {
 
   it('creates a plan from visit history when master data has no match', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.post('/api/activities').send({
       segment: 'B2B',
@@ -265,6 +320,7 @@ describe('POST /api/activities', () => {
       region: 'Bogor',
       status: 'NOT_VISITED',
       sales_id: 1,
+      sales_name: 'Budi',
     });
   });
 });
@@ -280,7 +336,7 @@ describe('PATCH /api/activities/:id', () => {
 
   it.each(['abc', '0', '-1', '1.5'])('rejects the invalid id %s', async (id) => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.patch(`/api/activities/${id}`).send({ status: 'VISITED' });
 
@@ -290,7 +346,7 @@ describe('PATCH /api/activities/:id', () => {
 
   it('rejects an invalid status', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.patch('/api/activities/1').send({ status: 'MAYBE' });
 
@@ -300,7 +356,7 @@ describe('PATCH /api/activities/:id', () => {
 
   it('returns 404 for a missing activity', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.patch('/api/activities/9999').send({ status: 'VISITED' });
 
@@ -310,7 +366,7 @@ describe('PATCH /api/activities/:id', () => {
 
   it('forbids another sales from editing and leaves the data unchanged', async () => {
     const { app, db } = createTestContext();
-    const { agent } = await signIn(app, 'sari@visitflow.test');
+    const { agent } = await loginAs(app, 'sari@visitflow.test');
 
     const res = await agent.patch('/api/activities/1').send({ status: 'VISITED' });
 
@@ -325,7 +381,7 @@ describe('PATCH /api/activities/:id', () => {
 
   it('lets the owner change the status', async () => {
     const { app, db } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.patch('/api/activities/1').send({ status: 'VISITED' });
 

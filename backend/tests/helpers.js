@@ -10,7 +10,7 @@ export function createTestContext() {
   return { db, app };
 }
 
-export async function signIn(app, email = 'budi@visitflow.test', password = 'sales1234') {
+export async function loginAs(app, email = 'budi@visitflow.test', password = 'sales1234') {
   const agent = request.agent(app);
   const res = await agent.post('/api/auth/login').send({ email, password });
   return { agent, res };

@@ -4,6 +4,9 @@ node_modules/
 # Local design mockups (do not push to GitHub)
 mockups/
 
+# local env
+opencode.json
+
 # Environment & local SQLite database
 .env
 backend/.env

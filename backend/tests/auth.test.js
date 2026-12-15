@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
-import { createTestContext, signIn } from './helpers.js';
+import { createTestContext, loginAs } from './helpers.js';
 import { COOKIE_NAME, JWT_SECRET } from '../src/config.js';
 
 describe('auth', () => {
@@ -87,9 +87,36 @@ describe('auth', () => {
     expect(cookie).toMatch(/Expires=Thu, 01 Jan 1970/i);
   });
 
+  it('clears the session so the user is signed out', async () => {
+    const { app } = createTestContext();
+    const { agent } = await loginAs(app);
+
+    const before = await agent.get('/api/auth/me');
+    expect(before.status).toBe(200);
+
+    const logout = await agent.post('/api/auth/logout');
+    expect(logout.status).toBe(200);
+
+    const after = await agent.get('/api/auth/me');
+    expect(after.status).toBe(401);
+    expect(after.body.error.code).toBe('UNAUTHORIZED');
+  });
+
+  it.each(['/api/auth/me', '/api/activities', '/api/entities'])(
+    'rejects unauthenticated requests to %s',
+    async (path) => {
+      const { app } = createTestContext();
+
+      const res = await request(app).get(path);
+
+      expect(res.status).toBe(401);
+      expect(res.body.error.code).toBe('UNAUTHORIZED');
+    }
+  );
+
   it('returns the signed-in user from GET /api/auth/me', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app, 'sari@visitflow.test');
+    const { agent } = await loginAs(app, 'sari@visitflow.test');
 
     const res = await agent.get('/api/auth/me');
 

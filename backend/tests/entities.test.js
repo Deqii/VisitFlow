@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
-import { createTestContext, signIn, insertActivity } from './helpers.js';
+import { createTestContext, loginAs, insertActivity } from './helpers.js';
 
 describe('GET /api/entities', () => {
   it('requires a session', async () => {
@@ -13,7 +13,7 @@ describe('GET /api/entities', () => {
 
   it('requires a segment', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/entities');
 
@@ -24,7 +24,7 @@ describe('GET /api/entities', () => {
 
   it('rejects an invalid segment', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/entities').query({ segment: 'B2C' });
 
@@ -34,7 +34,7 @@ describe('GET /api/entities', () => {
 
   it('returns master data ordered by name and type with a source tag', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/entities').query({ segment: 'B2G' });
 
@@ -58,7 +58,7 @@ describe('GET /api/entities', () => {
 
   it('filters master data case-insensitively and tells same names apart by type', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/entities').query({ segment: 'B2B', search: 'MELATI' });
 
@@ -69,11 +69,12 @@ describe('GET /api/entities', () => {
       'ent_melati_coop',
     ]);
     expect(res.body.items.map((item) => item.type)).toEqual(['Company', 'Cooperative']);
+    expect(res.body.items.map((item) => item.region)).toEqual(['Bandung', 'Cimahi']);
   });
 
   it('falls back to history when master data has no match', async () => {
     const { app } = createTestContext();
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/entities').query({ segment: 'B2B', search: 'harapan' });
 
@@ -90,6 +91,38 @@ describe('GET /api/entities', () => {
     ]);
   });
 
+  it('deduplicates repeated history activities for the same entity', async () => {
+    const { app, db } = createTestContext();
+    insertActivity(db, {
+      entityId: 'hist_toko_harapan',
+      entityName: 'Toko Harapan',
+      entityType: 'Company',
+      segment: 'B2B',
+      region: 'Bogor',
+      visitDate: '2026-02-01',
+      status: 'VISITED',
+      salesId: 2,
+    });
+    insertActivity(db, {
+      entityId: 'hist_toko_harapan_other',
+      entityName: 'Toko Harapan',
+      entityType: 'Company',
+      segment: 'B2B',
+      region: 'Bogor',
+      visitDate: '2026-01-01',
+      status: 'NOT_VISITED',
+      salesId: 1,
+    });
+    const { agent } = await loginAs(app);
+
+    const res = await agent.get('/api/entities').query({ segment: 'B2B', search: 'harapan' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe('history');
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items[0]).toMatchObject({ name: 'Toko Harapan', region: 'Bogor' });
+  });
+
   it('never returns duplicates from history', async () => {
     const { app, db } = createTestContext();
     const duplicate = {
@@ -104,7 +137,7 @@ describe('GET /api/entities', () => {
     insertActivity(db, { ...duplicate, entityId: 'hist_dup_1' });
     insertActivity(db, { ...duplicate, entityId: 'hist_dup_1' });
     insertActivity(db, { ...duplicate, entityId: 'hist_dup_2' });
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/entities').query({ segment: 'B2B', search: 'dup' });
 
@@ -126,7 +159,7 @@ describe('GET /api/entities', () => {
       status: 'VISITED',
       salesId: 1,
     });
-    const { agent } = await signIn(app);
+    const { agent } = await loginAs(app);
 
     const res = await agent.get('/api/entities').query({ segment: 'B2B', search: 'melati' });
 

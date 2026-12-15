@@ -11,7 +11,7 @@ import {
   User,
 } from 'lucide-react';
 import Logo from '../components/Logo.jsx';
-import { useAuth, useLogin } from '../hooks/useAuth.js';
+import { useLogin } from '../hooks/useAuth.js';
 
 const HERO_THUMBS = [
   '/images/login-thumb-1.jpg',
@@ -42,8 +42,7 @@ function getAlertMessage(loginError, sessionExpired) {
   return null;
 }
 
-export default function LoginPage() {
-  const { sessionExpired } = useAuth();
+export default function LoginPage({ sessionExpired = false }) {
   const login = useLogin();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
